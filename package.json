@@ -1,0 +1,37 @@
+{
+  "name": "aiactkit",
+  "version": "0.1.0",
+  "description": "Zero-dependency CLI & GitHub Action to scan repos for AI/LLM SDKs and audit EU AI Act Art. 50 & Korea AI Basic Act Art. 31 compliance readiness",
+  "type": "module",
+  "bin": {
+    "aiactkit": "./bin/aiactkit.mjs"
+  },
+  "files": [
+    "bin/aiactkit.mjs",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "eu-ai-act",
+    "korea-ai-basic-act",
+    "ai-compliance",
+    "ai-governance",
+    "github-action",
+    "cli",
+    "llm",
+    "c2pa"
+  ],
+  "homepage": "https://aiactkit-two.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mayleaf/aiactkit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mayleaf/aiactkit/issues"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,72 @@
+name: "AIActKit — EU AI Act Art. 50 & Korea Art. 31 Compliance Audit"
+description: "Zero-install composite GitHub Action to scan repositories for AI/LLM SDK usage and check EU AI Act Art. 50 & Korea AI Basic Act Art. 31 readiness."
+author: "mayleaf"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  path:
+    description: "Directory to scan (default: repository root '.')"
+    required: false
+    default: "."
+  jurisdiction:
+    description: "Jurisdiction label for badge and report ('EU+KR', 'EU', or 'KR')"
+    required: false
+    default: "EU+KR"
+  min-score:
+    description: "Optional minimum readiness score (0-100); fails the job if score is lower"
+    required: false
+    default: ""
+  sample:
+    description: "Run built-in demo scan ('true' or 'false')"
+    required: false
+    default: "false"
+
+outputs:
+  score:
+    description: "Compliance readiness score (0-100)"
+    value: ${{ steps.audit.outputs.score }}
+  grade:
+    description: "Compliance readiness grade (A through F)"
+    value: ${{ steps.audit.outputs.grade }}
+  ai-detected:
+    description: "Whether any AI/LLM/GenAI SDKs were detected ('true' or 'false')"
+    value: ${{ steps.audit.outputs.ai_detected }}
+  sdk-count:
+    description: "Count of distinct AI/LLM SDKs detected"
+    value: ${{ steps.audit.outputs.sdk_count }}
+  badge-url:
+    description: "Dynamic AIActKit SVG badge URL for this scan"
+    value: ${{ steps.audit.outputs.badge_url }}
+  badge-markdown:
+    description: "Ready-to-paste README Markdown badge snippet"
+    value: ${{ steps.audit.outputs.badge_markdown }}
+  missing-controls:
+    description: "Comma-separated list of missing compliance signals"
+    value: ${{ steps.audit.outputs.missing_controls }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: audit
+      name: Run AIActKit Compliance Scan
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_JURISDICTION: ${{ inputs.jurisdiction }}
+        INPUT_MIN_SCORE: ${{ inputs.min-score }}
+        INPUT_SAMPLE: ${{ inputs.sample }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        ARGS=("--github-summary" "--jurisdiction=${INPUT_JURISDICTION}")
+        if [ "${INPUT_SAMPLE}" = "true" ]; then
+          ARGS+=("--sample")
+        else
+          ARGS+=("${INPUT_PATH}")
+        fi
+        if [ -n "${INPUT_MIN_SCORE}" ]; then
+          ARGS+=("--min-score=${INPUT_MIN_SCORE}")
+        fi
+        node "${ACTION_PATH}/bin/aiactkit.mjs" "${ARGS[@]}"
