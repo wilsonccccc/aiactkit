@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import readline from "node:readline";
 
 const VERSION = "0.2.0";
 const SITE_URL = "https://aiactkit.mayleaf.dev";
@@ -207,6 +208,7 @@ function parseArgs(argv) {
     markdown: false,
     json: false,
     sample: false,
+    mcp: false,
     githubSummary: false,
     jurisdiction: "EU+KR",
     minScore: null,
@@ -218,6 +220,7 @@ function parseArgs(argv) {
     if (arg === "--markdown" || arg === "--md") opts.markdown = true;
     else if (arg === "--json") opts.json = true;
     else if (arg === "--sample") opts.sample = true;
+    else if (arg === "--mcp") opts.mcp = true;
     else if (arg === "--github-summary") opts.githubSummary = true;
     else if (arg === "--help" || arg === "-h") opts.help = true;
     else if (arg === "--version" || arg === "-v") opts.version = true;
@@ -243,6 +246,7 @@ Usage:
 
 Options:
   --sample                  Run built-in demo scan of a sample AI SaaS repo
+  --mcp                     Start zero-dependency stdio MCP server (JSON-RPC 2.0, 2025-03-26)
   --markdown, --md          Output Markdown report suitable for PR comments
   --json                    Output machine-readable JSON for CI pipelines
   --jurisdiction=EU+KR      Jurisdiction badge label: EU+KR (default), EU, or KR
@@ -685,8 +689,369 @@ function writeGithubOutputs(report, markdown) {
   }
 }
 
-function main() {
+const SUPPORTED_MCP_PROTOCOLS = new Set(["2025-03-26", "2024-11-05"]);
+
+function classifyAiCompliance(rawArgs) {
+  const args = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
+  const useCase = String(args.use_case || "").trim();
+  const combined = `${useCase} ${String(args.system_type || "")} ${String(args.high_impact_domain || "")}`.toLowerCase();
+  const jurisdiction = ["EU", "KR", "EU+KR"].includes(String(args.jurisdiction || "").toUpperCase())
+    ? String(args.jurisdiction).toUpperCase()
+    : "EU+KR";
+  const generatesMedia =
+    Boolean(args.generates_synthetic_media) ||
+    /(image|video|audio|voice|deepfake|avatar|music|synthetic|diffusion|elevenlabs|replicate)/.test(combined);
+  const turnoverEur = Number.isFinite(Number(args.annual_turnover_eur))
+    ? Math.max(0, Number(args.annual_turnover_eur))
+    : null;
+
+  const isProhibited = /(social scoring|subliminal manipulation|emotion recognition in workplace|biometric categorisation|real-time remote biometric|predictive policing)/.test(
+    combined
+  );
+  const isHighRisk =
+    !isProhibited &&
+    /(credit scoring|hiring|recruitment|resume screen|medical|healthcare|diagnos|biometric|critical infrastructure|education grading|exam|law enforcement|migration|border|insurance underwriting|energy|transport|nuclear|loan)/.test(
+      combined
+    );
+
+  const euTier = isProhibited
+    ? "prohibited_art5"
+    : isHighRisk
+      ? "high_risk_annex_iii"
+      : "limited_risk_art50";
+  const krTier = isHighRisk ? "high_impact_ai_art33_34" : "generative_ai_art31";
+
+  const obligations = [];
+  if (isProhibited) {
+    obligations.push("EU AI Act Art. 5: Prohibited AI practice — do not deploy in the EU market.");
+  }
+  if (isHighRisk) {
+    obligations.push("EU AI Act Art. 9–15 & Annex IV: Risk management system, data governance, technical documentation, human oversight, and EU conformity assessment.");
+    obligations.push("Korea AI Basic Act Art. 33–34: High-Impact AI prior notice, safety/reliability measures, and impact assessment before Jan 22, 2027 enforcement.");
+  }
+  obligations.push("EU AI Act Art. 50(1) & Korea Art. 31(1): Clear prior user disclosure before interacting with an AI system.");
+  if (generatesMedia) {
+    obligations.push("EU AI Act Art. 50(2),(4) & Korea Art. 31(2): Attach machine-readable provenance metadata (C2PA / watermark / X-AI-Generated header) to synthetic media.");
+  } else {
+    obligations.push("EU AI Act Art. 50(2) & Korea Art. 31(2): Mark AI-generated outputs with machine-readable headers (e.g. X-AI-Generated) and maintain AI disclosure docs.");
+  }
+
+  const maxEuFixedEur = isProhibited ? 35_000_000 : isHighRisk ? 15_000_000 : 15_000_000;
+  const maxEuPct = isProhibited ? 0.07 : 0.03;
+  const maxEuExposureEur = turnoverEur !== null ? Math.max(maxEuFixedEur, Math.round(turnoverEur * maxEuPct)) : maxEuFixedEur;
+
+  return {
+    useCase: useCase || "General generative AI application",
+    jurisdiction,
+    krDaysRemaining: getKoreaDaysRemaining(),
+    euAiAct: {
+      tier: euTier,
+      status: "ACTIVE (Art. 50 since Aug 2, 2026)",
+      maxStatutoryPenaltyEur: maxEuExposureEur,
+      turnoverRule: `${Math.round(maxEuPct * 100)}% global turnover or EUR ${maxEuFixedEur.toLocaleString("en-US")}`,
+    },
+    koreaAiBasicAct: {
+      tier: krTier,
+      enforcementDate: "2027-01-22",
+      daysRemaining: getKoreaDaysRemaining(),
+      maxAdministrativeFineKrw: 30_000_000,
+    },
+    generatesSyntheticMedia: generatesMedia,
+    mandatoryObligations: obligations,
+    links: {
+      webClassifier: SITE_URL,
+      proKit: PRO_URL,
+      remoteMcp: MCP_URL,
+    },
+  };
+}
+
+function getAiDisclosureNotice(rawArgs) {
+  const args = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
+  const product = String(args.product_name || "Our AI Assistant").trim() || "Our AI Assistant";
+  const modality = String(args.modality || "chat").trim().toLowerCase();
+  const locale = ["en", "ko", "both"].includes(String(args.locale || "").toLowerCase())
+    ? String(args.locale).toLowerCase()
+    : "both";
+
+  const enNotice = `AI Transparency Notice (EU AI Act Art. 50): You are interacting with ${product}, an artificial intelligence system (${modality}). Outputs are generated by AI and may contain inaccuracies; please verify critical information.`;
+  const koNotice = `AI 사전 고지 (대한민국 인공지능기본법 제31조): 현재 이용 중인 ${product} 서비스는 인공지능(${modality}) 기반으로 생성·제공됩니다. 생성된 결과물은 AI에 의해 작성되었으며 중요한 의사결정 전 확인이 필요합니다.`;
+
+  const headers = {
+    "X-AI-Generated": "true",
+    "X-AI-Act-Disclosure": "EU-Art-50; KR-Art-31",
+    "X-AI-Modality": modality,
+  };
+
+  const bannerText = locale === "ko" ? koNotice : locale === "en" ? enNotice : `${enNotice} / ${koNotice}`;
+  const htmlBanner = `<div role="note" data-ai-act-disclosure="eu-art-50,kr-art-31" style="padding:10px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;font-size:13px;color:#0f172a;">${bannerText}</div>`;
+
+  return {
+    productName: product,
+    modality,
+    locale,
+    ...(locale !== "ko" ? { englishNotice: enNotice } : {}),
+    ...(locale !== "en" ? { koreanNotice: koNotice } : {}),
+    httpHeaders: headers,
+    htmlBanner,
+    proKitUrl: PRO_URL,
+  };
+}
+
+const MCP_TOOLS = [
+  {
+    name: "classify_ai_compliance",
+    description:
+      "Classify an AI use case under EU AI Act (Art. 5 / Art. 6 Annex III / Art. 50) and South Korea AI Basic Act (Art. 31 / High-Impact AI), estimate statutory penalty exposure, and list mandatory obligations.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        use_case: {
+          type: "string",
+          description: "Description of the AI feature or system (e.g. 'B2B SaaS customer support chatbot using Claude').",
+        },
+        system_type: {
+          type: "string",
+          description: "Optional system category (e.g. chatbot, content_generator, synthetic_media, scoring).",
+        },
+        generates_synthetic_media: {
+          type: "boolean",
+          description: "Whether the system generates synthetic images, audio, or video.",
+        },
+        high_impact_domain: {
+          type: "string",
+          description: "Optional regulated domain (e.g. healthcare, hiring, credit, education, infrastructure).",
+        },
+        annual_turnover_eur: {
+          type: "number",
+          description: "Optional global annual turnover in EUR for turnover-based EU penalty cap calculation.",
+        },
+        jurisdiction: {
+          type: "string",
+          enum: ["EU+KR", "EU", "KR"],
+          description: "Target jurisdiction focus (default: EU+KR).",
+        },
+      },
+      required: ["use_case"],
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: "get_ai_disclosure_notice",
+    description:
+      "Generate ready-to-use EN / KO EU AI Act Art. 50 & Korea AI Basic Act Art. 31 prior user disclosure copy, HTTP X-AI-Generated headers, and a drop-in HTML banner.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        product_name: {
+          type: "string",
+          description: "Product or assistant name shown in the disclosure notice.",
+        },
+        modality: {
+          type: "string",
+          enum: ["text", "chat", "image", "audio", "video", "multimodal"],
+          description: "Primary AI modality (default: chat).",
+        },
+        locale: {
+          type: "string",
+          enum: ["en", "ko", "both"],
+          description: "Output language: en, ko, or both (default: both).",
+        },
+      },
+      required: ["product_name"],
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: "audit_ai_repo_compliance",
+    description:
+      "Scan a local repository directory (or run built-in sample mode) for 13 AI/LLM SDKs and 5 EU AI Act Art. 50 + Korea AI Basic Act Art. 31 compliance controls.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        directory: {
+          type: "string",
+          description: "Local directory path to scan (default: current working directory).",
+        },
+        jurisdiction: {
+          type: "string",
+          enum: ["EU+KR", "EU", "KR"],
+          description: "Jurisdiction label for badge and report (default: EU+KR).",
+        },
+        sample: {
+          type: "boolean",
+          description: "Set true to run the built-in sample AI SaaS repo audit without reading disk.",
+        },
+      },
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+];
+
+function handleMcpToolCall(toolName, rawArgs) {
+  const args = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
+
+  if (toolName === "classify_ai_compliance") {
+    const result = classifyAiCompliance(args);
+    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+  }
+
+  if (toolName === "get_ai_disclosure_notice") {
+    const result = getAiDisclosureNotice(args);
+    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+  }
+
+  if (toolName === "audit_ai_repo_compliance") {
+    const jurisdiction = ["EU", "KR", "EU+KR"].includes(String(args.jurisdiction || "").toUpperCase())
+      ? String(args.jurisdiction).toUpperCase()
+      : "EU+KR";
+    try {
+      const report = args.sample
+        ? buildSampleReport(jurisdiction)
+        : scanDirectory(typeof args.directory === "string" && args.directory.trim() ? args.directory : ".", jurisdiction);
+      return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }] };
+    } catch (err) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }],
+      };
+    }
+  }
+
+  return null;
+}
+
+function sendJsonRpc(obj) {
+  process.stdout.write(`${JSON.stringify(obj)}\n`);
+}
+
+async function runMcpServer() {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    crlfDelay: Infinity,
+  });
+
+  for await (const line of rl) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    let msg;
+    try {
+      msg = JSON.parse(trimmed);
+    } catch (err) {
+      sendJsonRpc({
+        jsonrpc: "2.0",
+        id: null,
+        error: {
+          code: -32700,
+          message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
+        },
+      });
+      continue;
+    }
+
+    if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
+      if (msg && Object.prototype.hasOwnProperty.call(msg, "id")) {
+        sendJsonRpc({
+          jsonrpc: "2.0",
+          id: msg.id ?? null,
+          error: { code: -32600, message: "Invalid JSON-RPC 2.0 request" },
+        });
+      }
+      continue;
+    }
+
+    const hasId = Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== undefined;
+    const { id, method, params } = msg;
+
+    if (!hasId) {
+      continue;
+    }
+
+    try {
+      if (method === "initialize") {
+        const clientProto =
+          params && typeof params.protocolVersion === "string" ? params.protocolVersion : "";
+        const protocolVersion = SUPPORTED_MCP_PROTOCOLS.has(clientProto) ? clientProto : "2025-03-26";
+        sendJsonRpc({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            protocolVersion,
+            capabilities: { tools: { listChanged: false } },
+            serverInfo: { name: "aiactkit", version: VERSION },
+            instructions:
+              "AIActKit classifies AI systems and audits repositories locally for EU AI Act Art. 50 and South Korea AI Basic Act Art. 31 compliance readiness.",
+          },
+        });
+        continue;
+      }
+
+      if (method === "ping") {
+        sendJsonRpc({ jsonrpc: "2.0", id, result: {} });
+        continue;
+      }
+
+      if (method === "tools/list") {
+        sendJsonRpc({ jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } });
+        continue;
+      }
+
+      if (method === "tools/call") {
+        const toolName = params && typeof params.name === "string" ? params.name : "";
+        const toolArgs = params && typeof params.arguments === "object" ? params.arguments : {};
+        const toolResult = handleMcpToolCall(toolName, toolArgs);
+        if (!toolResult) {
+          sendJsonRpc({
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32602, message: `Unknown tool: ${toolName}` },
+          });
+          continue;
+        }
+        sendJsonRpc({ jsonrpc: "2.0", id, result: toolResult });
+        continue;
+      }
+
+      sendJsonRpc({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32601, message: `Method not found: ${method}` },
+      });
+    } catch (err) {
+      sendJsonRpc({
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code: -32603,
+          message: `Internal error: ${err instanceof Error ? err.message : String(err)}`,
+        },
+      });
+    }
+  }
+}
+
+async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.mcp) {
+    await runMcpServer();
+    return;
+  }
   if (opts.help) {
     printHelp();
     process.exit(0);
