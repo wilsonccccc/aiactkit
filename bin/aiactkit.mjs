@@ -3,9 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-const VERSION = "0.1.0";
-const SITE_URL = "https://aiactkit-two.vercel.app";
-const PRO_URL = "https://aiactkit-two.vercel.app/pro";
+const VERSION = "0.2.0";
+const SITE_URL = "https://aiactkit.mayleaf.dev";
+const PRO_URL = "https://aiactkit.mayleaf.dev/pro";
+const MCP_URL = "https://aiactkit.mayleaf.dev/api/mcp";
 const KR_ENFORCEMENT_ISO = "2027-01-22T00:00:00+09:00";
 
 const SKIP_DIRS = new Set([
@@ -182,7 +183,7 @@ const SIGNAL_DEFINITIONS = [
     weight: 8,
     citation: "EU Art. 4 & 72 · Continuous CI",
     title: "Automated CI/CD AI Compliance Guardrail",
-    remediation: "Add uses: mayleaf/aiactkit@v0.1.0 to .github/workflows/ to prevent shipping unlabeled AI SDK calls.",
+    remediation: "Add uses: mayleaf/aiactkit@v0.2.0 to .github/workflows/ to prevent shipping unlabeled AI SDK calls.",
     workflowPattern: /(?:mayleaf\/aiactkit|ai-disclosure-check|aiactkit)/i,
   },
 ];
@@ -250,9 +251,10 @@ Options:
   -v, --version             Show CLI version
   -h, --help                Show this help text
 
-Web Classifier & $39 Pro Evidence Kit:
-  ${SITE_URL}
-  ${PRO_URL}
+Web Classifier, Remote MCP Server & $39 Pro Evidence Kit:
+  Web: ${SITE_URL}
+  MCP: ${MCP_URL}
+  Pro: ${PRO_URL}
 `);
 }
 
