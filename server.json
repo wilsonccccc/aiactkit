@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "dev.mayleaf/aiactkit",
   "title": "AIActKit",
-  "description": "EU AI Act Article 50 and South Korea AI Basic Act 2027 risk classifier, penalty estimator, and disclosure notice generator.",
+  "description": "EU AI Act Art. 50 & Korea AI Basic Act 2027 risk classifier and disclosure notice generator.",
   "version": "0.2.0",
   "websiteUrl": "https://aiactkit.mayleaf.dev",
   "repository": {
