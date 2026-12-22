@@ -1,5 +1,7 @@
 # AIActKit — Remote MCP Server, CLI & GitHub Action
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-mayleaf-aiactkit-36ed1f95/badge.svg)](https://www.tensorblock.co/mcp/servers/github-mayleaf-aiactkit-36ed1f95)
+
 [![AIActKit Compliance Readiness](https://aiactkit.mayleaf.dev/api/badge?score=85&jurisdiction=EU%2BKR)](https://aiactkit.mayleaf.dev)
 
 <a href="https://glama.ai/mcp/servers/mayleaf/aiactkit">
